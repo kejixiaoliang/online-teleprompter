@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#161917" />
-    <title>映词 · 口播提词器</title>
+    <title>映词 · 在线提词器 v1.11</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -26,6 +26,12 @@
           </div>
           <div class="top-actions">
             <span class="saved" id="saveStatus"><i></i> 已保存</span>
+            <button id="shortcuts" class="subtle">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="2" y="5" width="20" height="14" rx="3"/>
+                <path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8"/>
+              </svg>快捷键
+            </button>
             <div class="backup-menu">
               <button
                 class="icon-btn"
@@ -72,15 +78,27 @@
                     <button id="closePanel" aria-label="关闭设置">✕</button>
                   </div>
                   <div class="panel-grid">
-                    <label
-                      >滚动速度 <output id="speedValue"></output
-                      ><input
+                    <div class="pace">
+                      <div class="pace-heading">
+                        <select id="paceMode" aria-label="速度模式">
+                          <option value="speed">滚动速度</option>
+                          <option value="rate">口播语速</option>
+                          <option value="target">目标时长</option>
+                        </select>
+                        <label class="pace-entry">
+                          <input id="paceNumber" type="number" inputmode="numeric" aria-label="速度数值" />
+                          <span id="paceUnit"></span>
+                        </label>
+                      </div>
+                      <input
                         id="speed"
+                        aria-label="滚动速度"
                         type="range"
                         min="1"
                         max="10"
-                        step="1" /></label
-                    ><label
+                        step="1" />
+                    </div>
+                    <label
                       >文字大小 <output id="fontValue"></output
                       ><input
                         id="fontSize"
@@ -125,6 +143,8 @@
                         type="button"
                         class="theme-option"
                         data-theme="dark"
+                        aria-label="黑底白字"
+                        title="黑底白字"
                         aria-pressed="false"
                       >
                         <span class="theme-swatch dark-swatch">Aa</span
@@ -133,6 +153,8 @@
                         type="button"
                         class="theme-option"
                         data-theme="light"
+                        aria-label="白底黑字"
+                        title="白底黑字"
                         aria-pressed="false"
                       >
                         <span class="theme-swatch light-swatch">Aa</span
@@ -141,7 +163,7 @@
                     </div>
                   </div>
                   <div class="panel-row">
-                    <span>镜像文字</span
+                    <span>镜像</span
                     ><label class="switch"
                       ><input
                         id="mirror"
@@ -150,7 +172,7 @@
                     ></label>
                   </div>
                   <div class="panel-row">
-                    <span>开始前倒计时</span>
+                    <span>倒计时</span>
                     <div class="countdown-controls">
                       <select id="countdownSeconds" aria-label="倒计时秒数">
                         <option value="3">3 秒</option>
@@ -164,6 +186,14 @@
                       ></label>
                     </div>
                   </div>
+                  <label class="panel-row" title="突出视线附近的文字">
+                    阅读高亮
+                    <span class="switch"><input id="highlight" type="checkbox" aria-label="阅读高亮" /><span></span></span>
+                  </label>
+                  <label class="panel-row" title="播放时自动隐藏工具栏，移动鼠标即可恢复">
+                    沉浸播放
+                    <span class="switch"><input id="immersive" type="checkbox" aria-label="沉浸播放" /><span></span></span>
+                  </label>
                 </div>
               </div>
               <div class="launch">
@@ -197,8 +227,13 @@
                   />
                 </div>
                 <div class="doc-switch">
-                  <select id="docSelect" aria-label="选择稿件"></select
-                  ><button
+                  <label class="doc-picker">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3zM3 10h18"/></svg>
+                    稿件 <span id="docCount">1</span>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    <select id="docSelect" aria-label="选择稿件"></select>
+                  </label>
+                  <button
                     class="new-document"
                     id="newDoc"
                     title="新建稿件"
@@ -225,8 +260,8 @@
               <div class="editor-footer">
                 <div>
                   <span id="wordCount">0</span> 字
-                  <span class="dot">·</span> 预计口播
-                  <span id="duration">0 分钟</span>
+                  <span class="dot">·</span> 全文滚动约
+                  <span id="duration" title="按当前排版和速度估算，不含暂停及倒计时">00:00</span>
                 </div>
                 <button id="clearBtn">清空内容</button>
               </div>
@@ -236,22 +271,32 @@
       </main>
     </div>
     <div class="prompter" id="prompter" hidden>
-      <div class="prompter-top">
+      <div class="prompter-top chrome">
         <div class="prompter-brand">
           <span id="sectionLabel">第 1 段</span>
+          <button id="markBtn" aria-label="标记当前段" title="标记当前段 (B)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg>
+          </button>
+          <button id="returnMark" title="返回标记段 (Shift + B)" hidden></button>
         </div>
         <div class="prompter-actions">
           <button
             id="settingsLive"
             aria-expanded="false"
             aria-controls="livePanel"
+            aria-label="设置"
           >
-            ⚙ <span>设置</span></button
-          ><button id="themeLive" title="切换黑白配色">
-            ◐ <span>切换配色</span></button
-          ><button id="mirrorLive" title="镜像">镜像</button
-          ><button id="fullBtn" title="全屏">⛶ 全屏</button
-          ><button id="exitBtn" title="退出">✕ 退出</button>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h8m5 0h5M3 17h3m5 0h10"/><circle cx="13.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg>
+            <span>设置</span></button>
+          <button id="themeLive" title="切换黑白配色">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></svg>
+            <span>配色</span></button>
+          <button id="mirrorLive" title="镜像文字" aria-label="镜像文字">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 5v14H2zm8 0v14h6z"/></svg><span>镜像</span></button>
+          <button id="fullBtn" title="全屏" aria-label="全屏">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg><span id="fullLabel">全屏</span></button>
+          <button id="exitBtn" title="退出 (Esc)" aria-label="退出">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg><span>退出</span></button>
         </div>
       </div>
       <div
@@ -276,15 +321,16 @@
         id="readingArea"
         tabindex="0"
         aria-label="提词正文"
-        title="触屏轻点正文播放或暂停；上下键调速，左右键切换段落"
       >
-        <div class="read-guide"><span>▶</span><span>◀</span></div>
         <div class="scroll-content" id="scrollContent">
           <div id="prompterText"></div>
         </div>
       </div>
-      <div class="countdown-overlay" id="countdownOverlay" hidden></div>
-      <div class="playbar">
+      <div class="read-guide" aria-hidden="true"><span>▶</span><span>◀</span></div>
+      <div class="countdown-overlay" id="countdownOverlay" hidden>
+        <span id="countdownNumber"></span><small>点击或按空格跳过</small>
+      </div>
+      <div class="playbar chrome">
         <div class="play-info">
           <span class="live-dot"></span>
           <div>
@@ -292,22 +338,28 @@
             ><small
               ><span id="playState">准备开始</span>
               <span class="progress-label" id="progressLabel">· 0%</span>
-              <span class="elapsed-label" id="elapsedTime">· 00:00</span></small
+              <span class="elapsed-label" id="elapsedTime">· 00:00</span>
+              <span id="remainingTime">剩余 00:00</span></small
             >
           </div>
         </div>
         <div class="play-controls">
           <button id="restartBtn" title="回到开头" aria-label="回到开头">
-            ↺</button
-          ><button id="prevParagraph" title="上一段" aria-label="上一段">
-            ‹</button
-          ><button class="play-toggle" id="playBtn" aria-label="播放">▶</button
-          ><button id="nextParagraph" title="下一段" aria-label="下一段">
-            ›
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 5 9 12l10 7Z"/></svg></button>
+          <button id="prevParagraph" title="上一段 (←)" aria-label="上一段">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+          <button class="play-toggle" id="playBtn" aria-label="播放" title="播放或暂停 (空格)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="play-icon" d="M6 4v16l14-8Z"/><path class="pause-icon" d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg></button>
+          <button id="nextParagraph" title="下一段 (→)" aria-label="下一段">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+          </button>
+          <button id="retake" title="重读当前段 (R)" aria-label="重读当前段">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8.3 8.3 0 1 1 1 7M4 4v6h6"/></svg>
+            <span>重读</span>
           </button>
         </div>
         <div class="live-speed">
-          <span>速度</span
+          <span id="liveMode">速度</span
           ><input
             id="liveSpeed"
             aria-label="滚动速度"
@@ -319,7 +371,7 @@
         </div>
       </div>
       <input
-        class="progress-track"
+        class="progress-track chrome"
         id="progress"
         type="range"
         title="拖动调整提词位置"
@@ -329,6 +381,20 @@
         aria-label="播放进度"
       />
     </div>
+    <dialog id="keyHelp" aria-labelledby="keysTitle">
+      <form method="dialog" class="panel-header"><strong id="keysTitle">快捷键</strong><button aria-label="关闭快捷键">✕</button></form>
+      <dl>
+        <dt>编辑时从光标所在段开始</dt><dd><kbd>Ctrl / ⌘</kbd> <kbd>Enter</kbd></dd>
+        <dt>播放、暂停或跳过倒计时</dt><dd><kbd>空格</kbd></dd>
+        <dt>加速、减速</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd>
+        <dt>上一段、下一段</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd>
+        <dt>重读当前段</dt><dd><kbd>R</kbd></dd>
+        <dt>标记或取消标记当前段</dt><dd><kbd>B</kbd></dd>
+        <dt>返回标记段</dt><dd><kbd>Shift</kbd> <kbd>B</kbd></dd>
+        <dt>关闭设置或退出提词</dt><dd><kbd>Esc</kbd></dd>
+      </dl>
+      <p>暂停时点击正文可以定位到段首。沉浸播放时移动鼠标即可唤出工具栏。</p>
+    </dialog>
     <div id="toast" role="status"></div>
     <script src="app.js"></script>
   </body>

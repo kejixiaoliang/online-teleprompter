@@ -8,7 +8,11 @@ function setup(raw = null, failSave = false) {
   let stored = raw,
     writes = 0,
     handlers = {},
-    timers = [],
+    timers = new Map(),
+    serial = 0,
+    interval = null,
+    exported,
+    now = 1000,
     raf;
   class E {
     constructor(id) {
@@ -61,7 +65,8 @@ function setup(raw = null, failSave = false) {
     }
     appendChild(x) {
       x.parent = this;
-      x.offsetTop = 500 + this.children.length * 300;
+      const origin = this.id === "prompterText" ? 500 * 0.35 - 48 * 1.7 / 2 : 0;
+      x.offsetTop = origin + this.children.length * 300;
       this.children.push(x);
     }
     getBoundingClientRect() {
@@ -122,26 +127,33 @@ function setup(raw = null, failSave = false) {
       },
     },
     Date,
+    performance: { now: () => now },
     Math,
     JSON,
     Intl,
     Number,
     String,
     Blob,
-    URL,
+    URL: {
+      createObjectURL(blob) {
+        exported = blob;
+        return "blob:local-test";
+      },
+      revokeObjectURL() {},
+    },
     confirm: () => true,
     requestAnimationFrame: (f) => {
       raf = f;
       return 1;
     },
-    cancelAnimationFrame() {},
-    setInterval: () => 1,
-    clearInterval() {},
-    setTimeout: (f) => {
-      timers.push(f);
-      return timers.length;
+    cancelAnimationFrame() { raf = null; },
+    setInterval: (f) => { interval = f; return 1; },
+    clearInterval() { interval = null; },
+    setTimeout: (f, delay) => {
+      timers.set(++serial, {f,delay});
+      return serial;
     },
-    clearTimeout() {},
+    clearTimeout(id) { timers.delete(id); },
   };
   vm.runInNewContext(code, ctx);
   return {
@@ -150,6 +162,23 @@ function setup(raw = null, failSave = false) {
     handlers,
     getStored: () => stored,
     getWrites: () => writes,
+    getExport: () => exported,
+    frame(ms) {
+      now += ms;
+      if (raf) raf(now);
+    },
+    flush(delay) {
+      for (const [id,timer] of [...timers]) {
+        if (timer.delay === delay) {
+          timers.delete(id);
+          timer.f();
+        }
+      }
+    },
+    count() { if (interval) interval(); },
+    key(code, extra) {
+      handlers.keydown({ code, target: es.readingArea, preventDefault() {}, ...extra });
+    },
   };
 }
 (async () => {
@@ -163,7 +192,7 @@ function setup(raw = null, failSave = false) {
   assert.equal(ui.prompter.hidden, false);
   const sections = take.doc.querySelectorAll(".script-paragraph");
   assert.equal(sections.length, 3);
-  const cue = ui.readingArea.clientHeight * 0.35;
+  const cue = ui.readingArea.clientHeight * 0.35 - 48 * 1.7 / 2;
   assert.equal(ui.readingArea.scrollTop, sections[1].offsetTop - cue);
   ui.nextParagraph.click();
   const lastTop = ui.readingArea.scrollTop;
@@ -270,6 +299,104 @@ function setup(raw = null, failSave = false) {
   assert.equal(clamp.es.speed.value, 10);
   assert.equal(clamp.es.liveCue.value, 20);
   assert.equal(clamp.es.liveWidth.value, 80);
+  const session = setup();
+  const p = session.es;
+  const change = (el, value) => el.onchange({target:{ value }});
+  p.content.value = "十".repeat(250);
+  p.content.listeners.input({target:p.content});
+  session.flush(140);
+  assert.equal(p.duration.textContent, "00:32");
+  change(p.paceMode, "rate");
+  assert.equal(p.duration.textContent, "01:00");
+  change(p.paceNumber, 500);
+  assert.equal(p.duration.textContent, "00:30");
+  change(p.paceNumber, 888);
+  assert.equal(p.paceNumber.value, 600);
+  change(p.paceMode, "target");
+  change(p.paceNumber, -2);
+  assert.equal(p.paceNumber.value, 5);
+  change(p.paceNumber, 3601);
+  assert.equal(p.duration.textContent, "60:00");
+  change(p.paceNumber, 60);
+  change(p.paceMode, "speed");
+  assert.equal(p.paceNumber.value, 4);
+  change(p.paceMode, "target");
+  assert.equal(p.paceNumber.value, 60);
+  p.startBtn.click();
+  assert.equal(p.countdownNumber.textContent, 3);
+  session.key("KeyR");
+  assert.equal(p.countdownNumber.textContent, 2);
+  session.count();
+  assert.equal(p.countdownNumber.textContent, 1);
+  session.count();
+  assert.equal(p.countdownOverlay.hidden, true);
+  session.flush(2500);
+  assert.ok(p.prompter.classList.contains("quiet"));
+  p.prompter.listeners.pointermove();
+  assert.ok(!p.prompter.classList.contains("quiet"));
+  session.frame(15000);
+  assert.equal(p.readingArea.scrollTop, 375);
+  assert.equal(p.remainingTime.textContent, "剩余 00:45");
+  session.key("Space");
+  session.frame(10000);
+  assert.equal(p.elapsedTime.textContent, "· 00:15");
+  assert.equal(p.readingArea.scrollTop, 375);
+  session.key("ArrowUp");
+  assert.equal(p.paceNumber.value,55);
+  session.key("ArrowDown");
+  session.key("Space");
+  session.frame(45000);
+  assert.equal(p.playState.textContent, "播放完成");
+  assert.equal(p.remainingTime.textContent, "剩余 00:00");
+  p.readingArea.scrollTop = 1499.8;
+  p.readingArea.onscroll();
+  assert.equal(p.remainingTime.textContent, "剩余 00:00");
+  assert.equal(p.progressLabel.textContent, "· 100%");
+  assert.equal(p.elapsedTime.textContent, "· 01:00");
+  assert.ok(!p.prompter.classList.contains("quiet"));
+  p.restartBtn.click();
+  assert.equal(p.playState.textContent, "已暂停");
+  assert.equal(p.elapsedTime.textContent, "· 00:00");
+  p.exitBtn.click();
+  p.immersive.onchange({target:{checked:false}});
+  p.highlight.onchange({target:{checked:false}});
+  const restored = setup(session.getStored());
+  assert.equal(restored.es.immersive.checked,false);
+  assert.equal(restored.es.highlight.checked,false);
+  assert.equal(restored.es.paceMode.value,"target");
+  take.key("KeyB");
+  assert.equal(ui.returnMark.textContent, "回到第 3 段");
+  take.key("ArrowLeft");
+  assert.equal(ui.readingArea.scrollTop, sections[1].offsetTop - cue);
+  take.key("KeyB", {shiftKey:true});
+  assert.equal(ui.readingArea.scrollTop, lastTop);
+  take.key("KeyR");
+  assert.equal(ui.countdownOverlay.hidden,true);
+  assert.equal(ui.readingArea.scrollTop,lastTop);
+  ui.exitBtn.click();
+  const previous = ui.docSelect.value;
+  ui.exportBtn.click();
+  assert.equal(await take.getExport().text(), ui.content.value);
+  ui.backupExport.click();
+  const backup = take.getExport();
+  const migrated = setup();
+  migrated.es.backupFile.files = [backup];
+  await migrated.es.backupFile.onchange({ target: migrated.es.backupFile });
+  const copy = JSON.parse(migrated.getStored()).docs[0];
+  assert.equal(copy.mark, 2);
+  assert.equal(copy.anchor.index, 2);
+  assert.equal(copy.content, ui.content.value);
+  migrated.es.fileInput.files = [{name:"练习稿.md",size:12,text:async () => "开场\n结尾"}];
+  await migrated.es.fileInput.onchange({target:migrated.es.fileInput});
+  assert.equal(migrated.es.title.value,"练习稿");
+  assert.equal(migrated.es.content.value,"开场\n结尾");
+  ui.newDoc.click();
+  assert.equal(JSON.parse(take.getStored()).docs[0].mark, undefined);
+  change(ui.docSelect,previous);
+  assert.equal(JSON.parse(take.getStored()).docs[1].mark, 2);
+  ui.content.listeners.input({target:ui.content});
+  assert.equal(JSON.parse(take.getStored()).docs[1].mark, undefined);
+  console.log("PASS: pace modes, clamps, remaining and elapsed time, retakes, bookmarks, immersive controls and persistence");
   console.log(
     "PASS: cursor start, single line breaks, paragraph navigation and reflow resume",
   );
