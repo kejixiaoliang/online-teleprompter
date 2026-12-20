@@ -1,0 +1,8 @@
+.DS_Store
+Thumbs.db
+node_modules/
+.env
+.env.*
+*.log
+映词稿件备份-*.json
+*.txt
